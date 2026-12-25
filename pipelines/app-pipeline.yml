@@ -1,0 +1,54 @@
+trigger:
+  branches:
+    include: [develop]
+  paths:
+    include: [dashboard, pipelines/app-pipeline.yml]
+
+pool:
+  name: local-pool
+
+variables:
+  vmHost: azureuser@52.184.99.169
+
+stages:
+- stage: Build
+  jobs:
+  - job: Build
+    steps:
+    - task: UseNode@1
+      inputs:
+        version: '22.x'
+    - script: npm ci
+      workingDirectory: dashboard
+    - script: npm run build
+      workingDirectory: dashboard
+    - publish: dashboard/dist
+      artifact: dashboard
+
+- stage: Dev
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+  - deployment: Deploy
+    environment: dev
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: dashboard
+          - task: DownloadSecureFile@1
+            name: sshKey
+            inputs:
+              secureFile: nextops_key
+          - powershell: |
+              $key = "$(sshKey.secureFilePath)"
+              icacls $key /inheritance:r /grant:r "$(whoami):F"
+
+              $tmp = "/tmp/dashboard-$(Build.BuildId)"
+              scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "$(vmHost):$tmp"
+              if ($LASTEXITCODE -ne 0) { throw "Copy fail hua" }
+
+              ssh -i $key "$(vmHost)" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
+              if ($LASTEXITCODE -ne 0) { throw "Deploy fail hua" }
+            displayName: Deploy to Dev VM

@@ -1,7 +1,7 @@
 rgs = {
   rg1 = {
     name     = "rg-nextops-dev"
-    location = "centralindia"
+    location = "eastasia"
     tags = {
       environment = "dev"
       project     = "nextops"
@@ -13,7 +13,7 @@ rgs = {
 vnets = {
   vnet1 = {
     name                = "vnet-nextops-dev"
-    location            = "centralindia"
+    location            = "eastasia"
     resource_group_name = "rg-nextops-dev"
     address_space       = ["10.0.0.0/16"]
     tags = {
@@ -36,12 +36,12 @@ subnets = {
 nsgs = {
   nsg1 = {
     name                = "nsg-nextops-dev"
-    location            = "centralindia"
+    location            = "eastasia"
     resource_group_name = "rg-nextops-dev"
     subnet_key          = "subnet1"
     rules = {
       allow-http = { priority = 100, port = "80", source = "*" }
-      allow-ssh  = { priority = 110, port = "22", source = "49.43.92.195/32" }
+      allow-ssh  = { priority = 110, port = "22", source = "49.43.92.200/32" }
     }
   }
 }
@@ -49,7 +49,7 @@ nsgs = {
 public_ips = {
   pip1 = {
     name                = "pip-nextops-dev-vm"
-    location            = "centralindia"
+    location            = "eastasia"
     resource_group_name = "rg-nextops-dev"
   }
 }
@@ -57,7 +57,7 @@ public_ips = {
 nics = {
   nic1 = {
     name                = "nic-nextops-dev-vm"
-    location            = "centralindia"
+    location            = "eastasia"
     resource_group_name = "rg-nextops-dev"
     subnet_key          = "subnet1"
     public_ip_key       = "pip1"
@@ -69,9 +69,9 @@ ssh_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCrn8b3kxqwm0YrmIPEX49qyP
 vms = {
   vm1 = {
     name                = "nextops-dev-vm"
-    location            = "centralindia"
+    location            = "eastasia"
     resource_group_name = "rg-nextops-dev"
-    size                = "Standard_B1s"
+    size                = "Standard_B2ats_v2"
     admin_username      = "azureuser"
     nic_key             = "nic1"
   }

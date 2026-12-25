@@ -19,6 +19,7 @@ module "nsg" {
   source     = "../../modules/nsg"
   nsgs       = var.nsgs
   subnet_ids = module.subnet.subnet_ids
+  depends_on = [module.resource_group]
 }
 
 module "public_ip" {
@@ -45,3 +46,4 @@ module "vm" {
 output "public_ips" {
   value = module.public_ip.ip_addresses
 }
+

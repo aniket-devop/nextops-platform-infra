@@ -1,16 +1,25 @@
+
 trigger:
   branches:
-    include: [develop]
+    include:
+      - develop
+      - main
   paths:
-    include: [dashboard, pipelines/app-pipeline.yml]
+    include:
+      - dashboard
+      - pipelines/app-pipeline.yml
 
 pool:
   name: local-pool
 
 variables:
   vmHost: azureuser@52.184.99.169
+  qaVmHost: ''
+  prodVmHost: ''
 
 stages:
+
+# ---------------- BUILD ----------------
 - stage: Build
   jobs:
   - job: Build
@@ -18,16 +27,23 @@ stages:
     - task: UseNode@1
       inputs:
         version: '22.x'
+
     - script: npm ci
       workingDirectory: dashboard
+
     - script: npm run build
       workingDirectory: dashboard
+
     - publish: dashboard/dist
       artifact: dashboard
 
+# ---------------- DEV ----------------
 - stage: Dev
   dependsOn: Build
-  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  condition: and(
+    succeeded(),
+    eq(variables['Build.SourceBranch'], 'refs/heads/develop')
+    )
   jobs:
   - deployment: Deploy
     environment: dev
@@ -37,18 +53,103 @@ stages:
           steps:
           - download: current
             artifact: dashboard
+
           - task: DownloadSecureFile@1
             name: sshKey
             inputs:
               secureFile: nextops_key
+
           - powershell: |
               $key = "$(sshKey.secureFilePath)"
               icacls $key /inheritance:r /grant:r "$(whoami):F"
 
               $tmp = "/tmp/dashboard-$(Build.BuildId)"
+
               scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "$(vmHost):$tmp"
               if ($LASTEXITCODE -ne 0) { throw "Copy fail hua" }
 
               ssh -i $key "$(vmHost)" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
               if ($LASTEXITCODE -ne 0) { throw "Deploy fail hua" }
             displayName: Deploy to Dev VM
+
+# ---------------- QA ----------------
+- stage: QA
+  dependsOn:
+    - Build
+    - Dev
+  condition: |
+    or(
+      and(
+        eq(variables['Build.SourceBranch'], 'refs/heads/develop'),
+        succeeded()
+      ),
+      and(
+        eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+        succeeded('Build')
+      )
+    )
+  jobs:
+  - deployment: Deploy
+    environment: qa
+    condition: ne(variables['qaVmHost'], '')
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: dashboard
+
+          - task: DownloadSecureFile@1
+            name: sshKey
+            inputs:
+              secureFile: nextops_key
+
+          - powershell: |
+              $key = "$(sshKey.secureFilePath)"
+              icacls $key /inheritance:r /grant:r "$(whoami):F"
+
+              $tmp = "/tmp/dashboard-$(Build.BuildId)"
+
+              scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "$(qaVmHost):$tmp"
+              if ($LASTEXITCODE -ne 0) { throw "QA copy failed" }
+
+              ssh -i $key "$(qaVmHost)" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
+              if ($LASTEXITCODE -ne 0) { throw "QA deployment failed" }
+            displayName: Deploy to QA VM
+
+# ---------------- PRODUCTION ----------------
+- stage: Prod
+  dependsOn: QA
+  condition: |
+    and(
+      succeeded(),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      ne(variables['prodVmHost'], '')
+    )
+  jobs:
+  - deployment: Deploy
+    environment: prod
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: dashboard
+
+          - task: DownloadSecureFile@1
+            name: sshKey
+            inputs:
+              secureFile: nextops_key
+
+          - powershell: |
+              $key = "$(sshKey.secureFilePath)"
+              icacls $key /inheritance:r /grant:r "$(whoami):F"
+
+              $tmp = "/tmp/dashboard-$(Build.BuildId)"
+
+              scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "$(prodVmHost):$tmp"
+              if ($LASTEXITCODE -ne 0) { throw "Production copy failed" }
+
+              ssh -i $key "$(prodVmHost)" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
+              if ($LASTEXITCODE -ne 0) { throw "Production deployment failed" }
+            displayName: Deploy to Production VM

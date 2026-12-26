@@ -41,7 +41,7 @@ nsgs = {
     subnet_key          = "subnet1"
     rules = {
       allow-http = { priority = 100, port = "80", source = "*" }
-      allow-ssh  = { priority = 110, port = "22", source = "49.43.92.200/32" }
+      allow-ssh  = { priority = 110, port = "22", source = "49.43.92.26/32" }
     }
   }
 }

@@ -1,17 +1,41 @@
 trigger:
   branches:
-    include: [develop]
+    include: [develop, release/*, main]
   paths:
-    include: [dashboard, pipelines/app-pipeline.yml]
+    include: [dashboard, pipelines]
+pr: none
 
 pool:
   name: local-pool
 
 variables:
-  vmHost: azureuser@52.184.99.169
+  devVmHost: azureuser@104.208.76.53
+  qaVmHost: azureuser@104.208.101.85
+  prodVmHost: ''
+  gitleaksVersion: '8.30.1'
+  gitleaksSha256: 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e'
 
 stages:
+- stage: Security
+  jobs:
+  - job: Gitleaks
+    steps:
+    - checkout: self
+      fetchDepth: 0
+    - powershell: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $zip = "$(Agent.TempDirectory)\gitleaks.zip"
+        $dir = "$(Agent.TempDirectory)\gitleaks"
+        Invoke-WebRequest "https://github.com/gitleaks/gitleaks/releases/download/v$(gitleaksVersion)/gitleaks_$(gitleaksVersion)_windows_x64.zip" -OutFile $zip -UseBasicParsing
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "$(gitleaksSha256)") { throw "Checksum match nahi hua" }
+        Expand-Archive $zip -DestinationPath $dir -Force
+        & "$dir\gitleaks.exe" git --redact --verbose .
+        if ($LASTEXITCODE -ne 0) { throw "Gitleaks fail hua" }
+      displayName: Secret scan
+
 - stage: Build
+  dependsOn: Security
   jobs:
   - job: Build
     steps:
@@ -35,20 +59,34 @@ stages:
       runOnce:
         deploy:
           steps:
-          - download: current
-            artifact: dashboard
-          - task: DownloadSecureFile@1
-            name: sshKey
-            inputs:
-              secureFile: nextops_key
-          - powershell: |
-              $key = "$(sshKey.secureFilePath)"
-              icacls $key /inheritance:r /grant:r "$(whoami):F"
+          - template: deploy-steps.yml
+            parameters:
+              vmHost: $(devVmHost)
 
-              $tmp = "/tmp/dashboard-$(Build.BuildId)"
-              scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "$(vmHost):$tmp"
-              if ($LASTEXITCODE -ne 0) { throw "Copy fail hua" }
+- stage: QA
+  dependsOn: Build
+  condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'))
+  jobs:
+  - deployment: Deploy
+    environment: qa
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - template: deploy-steps.yml
+            parameters:
+              vmHost: $(qaVmHost)
 
-              ssh -i $key "$(vmHost)" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
-              if ($LASTEXITCODE -ne 0) { throw "Deploy fail hua" }
-            displayName: Deploy to Dev VM
+- stage: Prod
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['prodVmHost'], ''))
+  jobs:
+  - deployment: Deploy
+    environment: prod
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - template: deploy-steps.yml
+            parameters:
+              vmHost: $(prodVmHost)

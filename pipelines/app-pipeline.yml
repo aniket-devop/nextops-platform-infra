@@ -13,7 +13,7 @@ pool:
   name: local-pool
 
 variables:
-  vmHost: azureuser@52.184.99.169
+  vmHost: azureuser@104.208.76.53
   qaVmHost: ''
   prodVmHost: ''
 

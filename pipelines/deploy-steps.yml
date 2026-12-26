@@ -1,0 +1,22 @@
+parameters:
+- name: vmHost
+  type: string
+
+steps:
+- download: current
+  artifact: dashboard
+- task: DownloadSecureFile@1
+  name: sshKey
+  inputs:
+    secureFile: nextops_key
+- powershell: |
+    $key = "$(sshKey.secureFilePath)"
+    icacls $key /inheritance:r /grant:r "$(whoami):F"
+
+    $tmp = "/tmp/dashboard-$(Build.BuildId)"
+    scp -i $key -o StrictHostKeyChecking=accept-new -r "$(Pipeline.Workspace)\dashboard" "${{ parameters.vmHost }}:$tmp"
+    if ($LASTEXITCODE -ne 0) { throw "Copy fail hua" }
+
+    ssh -i $key "${{ parameters.vmHost }}" "sudo rm -rf /var/www/html/* && sudo cp -r $tmp/. /var/www/html/ && sudo chmod -R u=rwX,go=rX /var/www/html && rm -rf $tmp"
+    if ($LASTEXITCODE -ne 0) { throw "Deploy fail hua" }
+  displayName: Deploy dashboard
